@@ -9,7 +9,21 @@
 <body>
   <div class="container">
     <h1>🎨 色彩记忆游戏</h1>
-    
+
+    <div class="game-setup">
+      <div class="setup-item">
+        <label for="nickname-input">昵称</label>
+        <input type="text" id="nickname-input" maxlength="12" placeholder="输入昵称" value="">
+      </div>
+      <div class="setup-item">
+        <label for="mode-select">模式</label>
+        <select id="mode-select">
+          <option value="normal">普通模式</option>
+          <option value="speed">极速模式</option>
+        </select>
+      </div>
+    </div>
+
     <div class="scores">
       <div class="score-item">
         <span class="score-label">当前关卡</span>
@@ -32,6 +46,48 @@
 
     <div class="controls">
       <button id="start-btn" class="start-btn">开始游戏</button>
+      <button id="leaderboard-btn" class="leaderboard-toggle-btn">🏆 排行榜</button>
+    </div>
+
+    <div id="nickname-modal" class="modal hidden">
+      <div class="modal-content">
+        <h2>游戏结束！</h2>
+        <p id="modal-score-text"></p>
+        <div class="modal-input-group">
+          <label for="modal-nickname">输入昵称保存成绩</label>
+          <input type="text" id="modal-nickname" maxlength="12" placeholder="你的昵称">
+        </div>
+        <div class="modal-actions">
+          <button id="modal-save-btn" class="modal-btn save">保存成绩</button>
+          <button id="modal-skip-btn" class="modal-btn skip">跳过</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="leaderboard-panel" class="leaderboard-panel hidden">
+      <div class="leaderboard-header">
+        <h2>🏆 排行榜</h2>
+        <button id="leaderboard-close" class="leaderboard-close">✕</button>
+      </div>
+      <div class="leaderboard-tabs">
+        <button class="lb-tab active" data-mode="normal">普通模式</button>
+        <button class="lb-tab" data-mode="speed">极速模式</button>
+      </div>
+      <div class="leaderboard-table-wrap">
+        <table class="leaderboard-table">
+          <thead>
+            <tr>
+              <th>排名</th>
+              <th>昵称</th>
+              <th>关卡</th>
+              <th>提交时间</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-body">
+          </tbody>
+        </table>
+        <div id="leaderboard-empty" class="leaderboard-empty hidden">暂无记录</div>
+      </div>
     </div>
 
     <div class="instructions">
