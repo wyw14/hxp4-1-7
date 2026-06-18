@@ -10,6 +10,7 @@ const MODE_CONFIG: Record<GameMode, { lightOn: number; lightOff: number }> = {
 
 interface LeaderboardEntry {
   id: string;
+  playerId: string;
   nickname: string;
   level: number;
   mode: GameMode;
@@ -22,9 +23,15 @@ interface LeaderboardResponse {
 
 interface SubmitResponse {
   entry: LeaderboardEntry;
-  rank: number;
+  playerId: string;
+  rank: number | null;
   isNewRecord: boolean;
+  isTopTen: boolean;
   leaderboard: LeaderboardEntry[];
+}
+
+interface ErrorResponse {
+  error: string;
 }
 
 class ColorMemoryGame {
@@ -35,8 +42,9 @@ class ColorMemoryGame {
   private level: number = 0;
   private highScore: number = 0;
   private currentMode: GameMode = 'normal';
-  private lastEntryId: string | null = null;
+  private playerId: string | null = null;
   private pendingScore: number = 0;
+  private isSubmitting: boolean = false;
 
   private readonly buttons: NodeListOf<HTMLButtonElement>;
   private readonly startBtn: HTMLButtonElement;
@@ -55,6 +63,7 @@ class ColorMemoryGame {
   private readonly modalNickname: HTMLInputElement;
   private readonly modalSaveBtn: HTMLButtonElement;
   private readonly modalSkipBtn: HTMLButtonElement;
+  private readonly modalError: HTMLElement;
   private readonly lbTabs: NodeListOf<HTMLButtonElement>;
 
   constructor() {
@@ -75,6 +84,7 @@ class ColorMemoryGame {
     this.modalNickname = document.getElementById('modal-nickname') as HTMLInputElement;
     this.modalSaveBtn = document.getElementById('modal-save-btn') as HTMLButtonElement;
     this.modalSkipBtn = document.getElementById('modal-skip-btn') as HTMLButtonElement;
+    this.modalError = document.getElementById('modal-error') as HTMLElement;
     this.lbTabs = document.querySelectorAll('.lb-tab');
 
     this.init();
@@ -83,6 +93,7 @@ class ColorMemoryGame {
   private async init(): Promise<void> {
     this.setupEventListeners();
     this.restoreNickname();
+    this.restorePlayerId();
     await this.fetchHighScore();
   }
 
@@ -95,6 +106,18 @@ class ColorMemoryGame {
 
   private saveNickname(nickname: string): void {
     localStorage.setItem('game_nickname', nickname);
+  }
+
+  private restorePlayerId(): void {
+    const saved = localStorage.getItem('game_player_id');
+    if (saved) {
+      this.playerId = saved;
+    }
+  }
+
+  private savePlayerId(playerId: string): void {
+    this.playerId = playerId;
+    localStorage.setItem('game_player_id', playerId);
   }
 
   private setupEventListeners(): void {
@@ -162,6 +185,12 @@ class ColorMemoryGame {
     this.leaderboardPanel.classList.add('hidden');
   }
 
+  private switchTab(mode: GameMode): void {
+    this.lbTabs.forEach(t => {
+      t.classList.toggle('active', t.dataset.mode === mode);
+    });
+  }
+
   private async fetchAndRenderLeaderboard(mode: GameMode): Promise<void> {
     try {
       const response = await fetch(`/api/leaderboard?mode=${mode}`);
@@ -182,29 +211,40 @@ class ColorMemoryGame {
 
     this.leaderboardEmpty.classList.add('hidden');
 
+    let myRow: HTMLTableRowElement | null = null;
+
     entries.forEach((entry, index) => {
       const rank = index + 1;
       const tr = document.createElement('tr');
 
-      if (entry.id === this.lastEntryId) {
+      const isOwn = this.playerId != null && entry.playerId === this.playerId;
+      if (isOwn) {
         tr.classList.add('own-row');
+        myRow = tr;
       }
 
       tr.classList.add(`rank-${rank}`);
 
       const rankText = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}`;
-
       const timeStr = this.formatTime(entry.submitTime);
+
+      const myBadge = isOwn ? '<span class="my-badge">我的</span>' : '';
 
       tr.innerHTML = `
         <td><span class="rank-medal">${rankText}</span></td>
-        <td>${this.escapeHtml(entry.nickname)}</td>
+        <td>${this.escapeHtml(entry.nickname)}${myBadge}</td>
         <td>${entry.level}</td>
         <td>${timeStr}</td>
       `;
 
       this.leaderboardBody.appendChild(tr);
     });
+
+    if (myRow) {
+      requestAnimationFrame(() => {
+        myRow?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
   }
 
   private formatTime(isoStr: string): string {
@@ -230,23 +270,44 @@ class ColorMemoryGame {
     this.pendingScore = score;
     this.modalScoreText.textContent = `你完成了 ${score} 关`;
     this.modalNickname.value = this.nicknameInput.value;
+    this.hideModalError();
     this.nicknameModal.classList.remove('hidden');
     setTimeout(() => this.modalNickname.focus(), 100);
   }
 
   private closeModal(): void {
+    if (this.isSubmitting) return;
     this.nicknameModal.classList.add('hidden');
   }
 
+  private showModalError(message: string): void {
+    this.modalError.textContent = message;
+    this.modalError.classList.remove('hidden');
+  }
+
+  private hideModalError(): void {
+    this.modalError.classList.add('hidden');
+  }
+
   private async submitScore(): Promise<void> {
+    if (this.isSubmitting) return;
+
     const nickname = this.modalNickname.value.trim();
     if (!nickname) {
+      this.showModalError('昵称不能为空');
       this.modalNickname.focus();
       return;
     }
 
-    this.saveNickname(nickname);
-    this.nicknameInput.value = nickname;
+    if (nickname.length > 12) {
+      this.showModalError('昵称不能超过12个字符');
+      this.modalNickname.focus();
+      return;
+    }
+
+    this.isSubmitting = true;
+    this.modalSaveBtn.disabled = true;
+    this.hideModalError();
 
     try {
       const response = await fetch('/api/leaderboard', {
@@ -256,28 +317,49 @@ class ColorMemoryGame {
           nickname,
           level: this.pendingScore,
           mode: this.currentMode,
+          playerId: this.playerId || undefined,
         }),
       });
 
-      const data = await response.json() as SubmitResponse;
+      const data = await response.json();
 
-      if (data.entry) {
-        this.lastEntryId = data.entry.id;
+      if (!response.ok) {
+        const errData = data as ErrorResponse;
+        this.showModalError(errData.error || '保存成绩失败，请重试');
+        return;
       }
 
-      if (data.isNewRecord) {
+      const result = data as SubmitResponse;
+
+      if (result.playerId) {
+        this.savePlayerId(result.playerId);
+      }
+
+      this.saveNickname(nickname);
+      this.nicknameInput.value = nickname;
+
+      if (result.isNewRecord) {
         this.showStatus('🎉 新纪录！', 'success');
       }
 
-      this.highScore = data.leaderboard[0]?.level ?? 0;
-      this.highScoreEl.textContent = this.highScore.toString();
+      const topScore = result.leaderboard[0]?.level ?? 0;
+      if (topScore > this.highScore) {
+        this.highScore = topScore;
+        this.highScoreEl.textContent = this.highScore.toString();
+      }
+
+      this.nicknameModal.classList.add('hidden');
+
+      this.switchTab(this.currentMode);
+      this.showLeaderboard();
+      this.renderLeaderboard(result.leaderboard);
     } catch (error) {
       console.error('保存成绩失败:', error);
+      this.showModalError('网络错误，保存成绩失败，请重试');
+    } finally {
+      this.isSubmitting = false;
+      this.modalSaveBtn.disabled = false;
     }
-
-    this.closeModal();
-
-    this.showLeaderboard();
   }
 
   private startGame(): void {

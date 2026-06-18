@@ -7,6 +7,7 @@ type GameMode = 'normal' | 'speed';
 
 interface LeaderboardEntry {
   id: string;
+  playerId: string;
   nickname: string;
   level: number;
   mode: GameMode;
@@ -38,6 +39,23 @@ const generateId = (): string => {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 };
 
+const generatePlayerId = (): string => {
+  return 'p_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+};
+
+const trimLeaderboard = (entries: LeaderboardEntry[]): LeaderboardEntry[] => {
+  const uniqueModes = [...new Set(entries.map(e => e.mode))];
+  const result: LeaderboardEntry[] = [];
+  for (const mode of uniqueModes) {
+    const modeEntries = entries
+      .filter(e => e.mode === mode)
+      .sort((a, b) => b.level - a.level)
+      .slice(0, MAX_ENTRIES);
+    result.push(...modeEntries);
+  }
+  return result;
+};
+
 app.get('/api/leaderboard', (req, res) => {
   try {
     const data = readScoreData();
@@ -59,10 +77,11 @@ app.get('/api/leaderboard', (req, res) => {
 
 app.post('/api/leaderboard', (req, res) => {
   try {
-    const { nickname, level, mode } = req.body as {
+    const { nickname, level, mode, playerId } = req.body as {
       nickname?: string;
       level?: number;
       mode?: GameMode;
+      playerId?: string;
     };
 
     if (!nickname || typeof nickname !== 'string' || nickname.trim().length === 0) {
@@ -79,53 +98,60 @@ app.post('/api/leaderboard', (req, res) => {
     }
 
     const data = readScoreData();
+    const finalPlayerId = playerId && typeof playerId === 'string' ? playerId : generatePlayerId();
 
-    const newEntry: LeaderboardEntry = {
-      id: generateId(),
-      nickname: nickname.trim(),
-      level,
-      mode,
-      submitTime: new Date().toISOString(),
-    };
+    const existingIndex = data.leaderboard.findIndex(
+      e => e.playerId === finalPlayerId && e.mode === mode
+    );
 
-    data.leaderboard.push(newEntry);
+    let newEntry: LeaderboardEntry;
 
-    data.leaderboard.sort((a, b) => b.level - a.level);
-
-    const modeEntries = data.leaderboard.filter(e => e.mode === mode);
-    const otherEntries = data.leaderboard.filter(e => e.mode !== mode);
-    const trimmedModeEntries = modeEntries.slice(0, MAX_ENTRIES);
-    data.leaderboard = [...trimmedModeEntries, ...otherEntries.filter(e => {
-      const modeList = e.mode as GameMode;
-      const sameModeList = otherEntries.filter(o => o.mode === modeList);
-      sameModeList.sort((a, b) => b.level - a.level);
-      return sameModeList.indexOf(e) < MAX_ENTRIES;
-    })];
-
-    const uniqueModes = [...new Set(data.leaderboard.map(e => e.mode))];
-    const finalEntries: LeaderboardEntry[] = [];
-    for (const m of uniqueModes) {
-      const mEntries = data.leaderboard.filter(e => e.mode === m);
-      mEntries.sort((a, b) => b.level - a.level);
-      finalEntries.push(...mEntries.slice(0, MAX_ENTRIES));
+    if (existingIndex >= 0) {
+      const existing = data.leaderboard[existingIndex];
+      if (level > existing.level) {
+        newEntry = {
+          ...existing,
+          nickname: nickname.trim(),
+          level,
+          submitTime: new Date().toISOString(),
+        };
+        data.leaderboard[existingIndex] = newEntry;
+      } else {
+        newEntry = {
+          ...existing,
+          nickname: nickname.trim(),
+        };
+        data.leaderboard[existingIndex] = newEntry;
+      }
+    } else {
+      newEntry = {
+        id: generateId(),
+        playerId: finalPlayerId,
+        nickname: nickname.trim(),
+        level,
+        mode,
+        submitTime: new Date().toISOString(),
+      };
+      data.leaderboard.push(newEntry);
     }
-    data.leaderboard = finalEntries;
 
+    data.leaderboard = trimLeaderboard(data.leaderboard);
     writeScoreData(data);
 
     const currentModeEntries = data.leaderboard
       .filter(e => e.mode === mode)
-      .sort((a, b) => b.level - a.level)
-      .slice(0, MAX_ENTRIES);
+      .sort((a, b) => b.level - a.level);
 
-    const rank = currentModeEntries.findIndex(e => e.id === newEntry.id) + 1;
+    const rank = currentModeEntries.findIndex(e => e.playerId === finalPlayerId) + 1;
     const isNewRecord = rank === 1;
 
     res.json({
       entry: newEntry,
-      rank,
+      playerId: finalPlayerId,
+      rank: rank > 0 ? rank : null,
       isNewRecord,
-      leaderboard: currentModeEntries,
+      isTopTen: rank > 0 && rank <= MAX_ENTRIES,
+      leaderboard: currentModeEntries.slice(0, MAX_ENTRIES),
     });
   } catch (error) {
     res.status(500).json({ error: '保存成绩失败' });

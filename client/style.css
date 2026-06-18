@@ -359,6 +359,17 @@ h1 {
   border-color: #667eea;
 }
 
+.modal-error {
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: rgba(255, 107, 107, 0.15);
+  border: 1px solid rgba(255, 107, 107, 0.3);
+  border-radius: 6px;
+  color: #ff6b6b;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
 .modal-actions {
   display: flex;
   gap: 10px;
@@ -491,6 +502,18 @@ h1 {
 .leaderboard-table tr.own-row td {
   color: #fff;
   font-weight: bold;
+}
+
+.leaderboard-table .my-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  margin-left: 6px;
+  background: linear-gradient(45deg, #667eea, #764ba2);
+  color: #fff;
+  font-size: 0.7rem;
+  border-radius: 4px;
+  font-weight: bold;
+  vertical-align: middle;
 }
 
 .leaderboard-table tr.rank-1 td:first-child {
